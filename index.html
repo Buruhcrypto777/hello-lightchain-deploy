@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deploy HelloLightchain — Lightchain AI Testnet (8200)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;line-height:1.5}button{font-size:16px;padding:12px 18px;margin:8px 8px 8px 0;border-radius:10px;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.warn{background:#fff3cd;border:1px solid #d9a400;padding:12px;border-radius:10px}code{word-break:break-all}#log{background:#111;color:#eee;padding:12px;border-radius:10px;white-space:pre-wrap;word-break:break-all;min-height:80px}a{color:#0b5ed7}</style></head>
+<body>
+<h1>Deploy HelloLightchain</h1>
+<p class="warn"><b>Testnet saja.</b> Halaman ini hanya mau jalan di <b>Lightchain AI Testnet, chain ID 8200</b> dan menolak chain lain (termasuk mainnet 9200). Nilai transaksi <b>0 LCAI</b> — cuma gas testnet dari saldo faucet. Tidak ada transaksi yang terkirim otomatis: tiap langkah butuh klik tombol di sini <b>dan</b> approval kamu sendiri di popup wallet (Rabby/MetaMask).</p>
+<p>Kontrak: <code>HelloLightchain</code> — <code>message = "Hello Lightchain"</code>, lalu <code>setMessage("Hello from buruhcrypto")</code>.<br>
+Wallet yang diharapkan: <code>0xa9Ce…E4d7</code> (halaman akan memperingatkan kalau akun aktif beda).</p>
+<button id="connect">1. Connect wallet (Rabby) + pindah ke chain 8200</button><br>
+<button id="deploy" disabled>2. Deploy kontrak (value 0)</button><br>
+<button id="setmsg" disabled>3. setMessage("Hello from buruhcrypto")</button>
+<p id="status">Belum connect.</p>
+<div id="log"></div>
+<script>
+const BYTECODE="0x60c0604052601060809081526f2432b63637902634b3b43a31b430b4b760811b60a05260009061002f90826100e3565b5034801561003c57600080fd5b506101a2565b634e487b7160e01b600052604160045260246000fd5b600181811c9082168061006c57607f821691505b60208210810361008c57634e487b7160e01b600052602260045260246000fd5b50919050565b601f8211156100de576000816000526020600020601f850160051c810160208610156100bb5750805b601f850160051c820191505b818110156100da578281556001016100c7565b5050505b505050565b81516001600160401b038111156100fc576100fc610042565b6101108161010a8454610058565b84610092565b602080601f831160018114610145576000841561012d5750858301515b600019600386901b1c1916600185901b1785556100da565b600085815260208120601f198616915b8281101561017457888601518255948401946001909101908401610155565b50858210156101925787850151600019600388901b60f8161c191681555b5050505050600190811b01905550565b610366806101b16000396000f3fe608060405234801561001057600080fd5b50600436106100365760003560e01c8063368b87721461003b578063e21f37ce14610050575b600080fd5b61004e61004936600461010e565b61006e565b005b610058610080565b6040516100659190610180565b60405180910390f35b600061007b82848361026f565b505050565b6000805461008d906101e5565b80601f01602080910402602001604051908101604052809291908181526020018280546100b9906101e5565b80156101065780601f106100db57610100808354040283529160200191610106565b820191906000526020600020905b8154815290600101906020018083116100e957829003601f168201915b505050505081565b6000806020838503121561012157600080fd5b823567ffffffffffffffff8082111561013957600080fd5b818501915085601f83011261014d57600080fd5b81358181111561015c57600080fd5b86602082850101111561016e57600080fd5b60209290920196919550909350505050565b60006020808352835180602085015260005b818110156101ae57858101830151858201604001528201610192565b506000604082860101526040601f19601f8301168501019250505092915050565b634e487b7160e01b600052604160045260246000fd5b600181811c908216806101f957607f821691505b60208210810361021957634e487b7160e01b600052602260045260246000fd5b50919050565b601f82111561007b576000816000526020600020601f850160051c810160208610156102485750805b601f850160051c820191505b8181101561026757828155600101610254565b505050505050565b67ffffffffffffffff831115610287576102876101cf565b61029b8361029583546101e5565b8361021f565b6000601f8411600181146102cf57600085156102b75750838201355b600019600387901b1c1916600186901b178355610329565b600083815260209020601f19861690835b8281101561030057868501358255602094850194600190920191016102e0565b508682101561031d5760001960f88860031b161c19848701351681555b505060018560011b0183555b505050505056fea2646970667358221220042d51022c7c909be68ffbd73f2d44466e6af032b7fc619e550f9a44a0c94e7464736f6c63430008180033";
+const SET_MESSAGE_CALLDATA="0xe21f37ce0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000001648656c6c6f2066726f6d20627572756863727970746f00000000000000000000";
+const CHAIN_ID=8200, CHAIN_HEX="0x2008";
+const EXPECTED="0xa9cec9a3761a44654a6312b96d10bb5f7050e4d7";
+let account=null, contract=null;
+const $=id=>document.getElementById(id);
+function log(m){$("log").textContent+=m+"\n";}
+function status(m){$("status").textContent=m;}
+function explorerTx(h){return "https://testnet.lightscan.app/tx/"+h;}
+async function ensureChain(){
+  const cid=await ethereum.request({method:"eth_chainId"});
+  if(cid===CHAIN_HEX) return true;
+  try{ await ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
+  catch(e){
+    if(e && e.code===4902){
+      await ethereum.request({method:"wallet_addEthereumChain",params:[{chainId:CHAIN_HEX,chainName:"Lightchain AI Testnet",nativeCurrency:{name:"LCAI",symbol:"LCAI",decimals:18},rpcUrls:["https://rpc.testnet.lightchain.ai"],blockExplorerUrls:["https://testnet.lightscan.app"]}]});
+    } else throw e;
+  }
+  const cid2=await ethereum.request({method:"eth_chainId"});
+  return cid2===CHAIN_HEX;
+}
+async function waitReceipt(hash){
+  for(let i=0;i<60;i++){
+    const r=await ethereum.request({method:"eth_getTransactionReceipt",params:[hash]});
+    if(r) return r;
+    await new Promise(res=>setTimeout(res,3000));
+  }
+  throw new Error("Receipt belum muncul setelah 3 menit. Cek tx di explorer: "+explorerTx(hash));
+}
+$("connect").onclick=async()=>{
+  try{
+    if(!window.ethereum){status("Wallet tidak terdeteksi. Buka halaman ini di Chrome yang ada ekstensi Rabby-nya, dan pastikan Rabby jadi wallet default untuk halaman ini.");return;}
+    const accounts=await ethereum.request({method:"eth_requestAccounts"});
+    account=accounts[0];
+    if(!(await ensureChain())){status("Chain bukan 8200 — berhenti. Pindah manual ke Lightchain AI Testnet lalu coba lagi.");return;}
+    const warn=account.toLowerCase()===EXPECTED?"":" PERINGATAN: akun aktif bukan 0xa9Ce…E4d7.";
+    status("Connect: "+account.slice(0,6)+"…"+account.slice(-4)+" · chain 8200."+warn);
+    log("Connected "+account+" on chain 8200."+warn);
+    $("deploy").disabled=false;
+  }catch(e){status("Gagal connect: "+(e.message||e));log("Connect error: "+(e.message||e));}
+};
+$("deploy").onclick=async()=>{
+  try{
+    if(!account){status("Connect dulu.");return;}
+    if(!(await ensureChain())){status("Chain bukan 8200 — deploy dibatalkan.");return;}
+    $("deploy").disabled=true;
+    status("Menunggu approval deploy di wallet…");
+    const hash=await ethereum.request({method:"eth_sendTransaction",params:[{from:account,data:BYTECODE,value:"0x0"}]});
+    log("Deploy tx: "+hash+"\n"+explorerTx(hash));
+    status("Deploy terkirim, menunggu receipt…");
+    const receipt=await waitReceipt(hash);
+    if(receipt.status!=="0x1") throw new Error("Deploy tx gagal on-chain. Lihat "+explorerTx(hash));
+    contract=receipt.contractAddress;
+    log("Contract: "+contract+"\nhttps://testnet.lightscan.app/address/"+contract);
+    status("Kontrak terdeploy: "+contract);
+    $("setmsg").disabled=false;
+  }catch(e){status("Deploy gagal/dibatalkan: "+(e.message||e));log("Deploy error: "+(e.message||e));$("deploy").disabled=false;}
+};
+$("setmsg").onclick=async()=>{
+  try{
+    if(!contract){status("Deploy dulu.");return;}
+    if(!(await ensureChain())){status("Chain bukan 8200 — setMessage dibatalkan.");return;}
+    $("setmsg").disabled=true;
+    status("Menunggu approval setMessage di wallet…");
+    const hash=await ethereum.request({method:"eth_sendTransaction",params:[{from:account,to:contract,data:SET_MESSAGE_CALLDATA,value:"0x0"}]});
+    log("setMessage tx: "+hash+"\n"+explorerTx(hash));
+    const receipt=await waitReceipt(hash);
+    if(receipt.status!=="0x1") throw new Error("setMessage tx gagal on-chain. Lihat "+explorerTx(hash));
+    status("Selesai ✅ Kontrak "+contract+" — message sekarang \"Hello from buruhcrypto\". Screenshot/kirim alamat kontrak + kedua tx hash ke Parzival buat dicatat.");
+    log("setMessage sukses. Kirim contract address + tx hash ke Parzival.");
+  }catch(e){status("setMessage gagal/dibatalkan: "+(e.message||e));log("setMessage error: "+(e.message||e));$("setmsg").disabled=false;}
+};
+</script></body></html>
