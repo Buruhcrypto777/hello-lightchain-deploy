@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deposit JobRegistry — Lightchain AI Testnet (8200)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;line-height:1.5}button{font-size:16px;padding:12px 18px;margin:8px 8px 8px 0;border-radius:10px;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.warn{background:#fff3cd;border:1px solid #d9a400;padding:12px;border-radius:10px}code{word-break:break-all}#log{background:#111;color:#eee;padding:12px;border-radius:10px;white-space:pre-wrap;word-break:break-all;min-height:80px}a{color:#0b5ed7}</style></head>
+<body>
+<h1>Deposit prepaid ke JobRegistry (yang benar)</h1>
+<p class="warn"><b>Testnet saja, chain ID 8200.</b> Halaman ini menolak chain lain (termasuk mainnet 9200). Deposit tetap <b>0,1 LCAI testnet</b> ke kontrak resmi <b>JobRegistry</b> <code>0xD09482621a7D7df81E69fDB8F14961c0BfbaF63D</code>, fungsi <code>depositAndAuthorize(delegate)</code> dengan delegate API <code>0xFDBa3B97BCc393682bf4D16A43E67B1E2059cAC8</code>. Ini menggantikan tombol Deposit di Playground yang salah alamat. Tidak ada transaksi otomatis: klik tombol di sini <b>dan</b> approval kamu sendiri di popup Rabby.</p>
+<p>Wallet yang diharapkan: <code>0xa9Ce…E4d7</code> (halaman memperingatkan kalau akun aktif beda).</p>
+<button id="connect">1. Connect wallet (Rabby) + pindah ke chain 8200</button><br>
+<button id="check" disabled>2. Cek saldo prepaid di JobRegistry</button><br>
+<button id="deposit" disabled>3. Deposit 0,1 LCAI + authorize delegate</button>
+<p id="status">Belum connect.</p>
+<div id="log"></div>
+<script>
+const CHAIN_HEX="0x2008";
+const EXPECTED="0xa9cec9a3761a44654a6312b96d10bb5f7050e4d7";
+const JOB_REGISTRY="0xD09482621a7D7df81E69fDB8F14961c0BfbaF63D";
+const DELEGATE="0xFDBa3B97BCc393682bf4D16A43E67B1E2059cAC8";
+const VALUE_WEI="0x16345785d8a0000"; // 0.1 LCAI
+const pad=a=>a.toLowerCase().replace("0x","").padStart(64,"0");
+let account=null;
+const $=id=>document.getElementById(id);
+function log(m){$("log").textContent+=m+"\n";}
+function status(m){$("status").textContent=m;}
+function explorerTx(h){return "https://testnet.lightscan.app/tx/"+h;}
+async function ensureChain(){
+  const cid=await ethereum.request({method:"eth_chainId"});
+  if(cid===CHAIN_HEX) return true;
+  try{ await ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
+  catch(e){
+    if(e && e.code===4902){
+      await ethereum.request({method:"wallet_addEthereumChain",params:[{chainId:CHAIN_HEX,chainName:"Lightchain AI Testnet",nativeCurrency:{name:"LCAI",symbol:"LCAI",decimals:18},rpcUrls:["https://rpc.testnet.lightchain.ai"],blockExplorerUrls:["https://testnet.lightscan.app"]}]});
+    } else throw e;
+  }
+  return (await ethereum.request({method:"eth_chainId"}))===CHAIN_HEX;
+}
+async function prepaidBalance(){
+  const data="0xf990c29b"+pad(account); // prepaidBalanceOf(address)
+  const res=await ethereum.request({method:"eth_call",params:[{to:JOB_REGISTRY,data},"latest"]});
+  const wei=BigInt(res);
+  return {wei, lcai:Number(wei)/1e18};
+}
+async function waitReceipt(hash){
+  for(let i=0;i<60;i++){
+    const r=await ethereum.request({method:"eth_getTransactionReceipt",params:[hash]});
+    if(r) return r;
+    await new Promise(res=>setTimeout(res,3000));
+  }
+  throw new Error("Receipt belum muncul setelah 3 menit. Cek tx di explorer: "+explorerTx(hash));
+}
+$("connect").onclick=async()=>{
+  try{
+    if(!window.ethereum){status("Wallet tidak terdeteksi. Buka halaman ini di Chrome yang ada ekstensi Rabby-nya.");return;}
+    const accounts=await ethereum.request({method:"eth_requestAccounts"});
+    account=accounts[0];
+    if(!(await ensureChain())){status("Chain bukan 8200 — berhenti.");return;}
+    const warn=account.toLowerCase()===EXPECTED?"":" PERINGATAN: akun aktif bukan 0xa9Ce…E4d7.";
+    status("Connect: "+account.slice(0,6)+"…"+account.slice(-4)+" · chain 8200."+warn);
+    log("Connected "+account+" on chain 8200."+warn);
+    $("check").disabled=false; $("deposit").disabled=false;
+  }catch(e){status("Gagal connect: "+(e.message||e));log("Connect error: "+(e.message||e));}
+};
+$("check").onclick=async()=>{
+  try{
+    if(!account){status("Connect dulu.");return;}
+    if(!(await ensureChain())){status("Chain bukan 8200 — berhenti.");return;}
+    const b=await prepaidBalance();
+    status("Saldo prepaid di JobRegistry: "+b.lcai+" LCAI");
+    log("prepaidBalanceOf("+account+") = "+b.wei.toString()+" wei ("+b.lcai+" LCAI)");
+  }catch(e){status("Gagal cek saldo: "+(e.message||e));log("Check error: "+(e.message||e));}
+};
+$("deposit").onclick=async()=>{
+  try{
+    if(!account){status("Connect dulu.");return;}
+    if(!(await ensureChain())){status("Chain bukan 8200 — deposit dibatalkan.");return;}
+    $("deposit").disabled=true;
+    const before=await prepaidBalance();
+    log("Saldo prepaid sebelum: "+before.lcai+" LCAI");
+    status("Menunggu approval deposit 0,1 LCAI di wallet…");
+    const data="0x882fe3c9"+pad(DELEGATE); // depositAndAuthorize(address)
+    const hash=await ethereum.request({method:"eth_sendTransaction",params:[{from:account,to:JOB_REGISTRY,data,value:VALUE_WEI}]});
+    log("Deposit tx: "+hash+"\n"+explorerTx(hash));
+    status("Deposit terkirim, menunggu receipt…");
+    const receipt=await waitReceipt(hash);
+    if(receipt.status!=="0x1") throw new Error("Deposit tx gagal on-chain. Lihat "+explorerTx(hash));
+    const after=await prepaidBalance();
+    log("Saldo prepaid sesudah: "+after.lcai+" LCAI");
+    status("Selesai ✅ Saldo prepaid JobRegistry sekarang "+after.lcai+" LCAI. Kembali ke Playground dan coba kirim prompt.");
+  }catch(e){status("Deposit gagal/dibatalkan: "+(e.message||e));log("Deposit error: "+(e.message||e));$("deposit").disabled=false;}
+};
+</script></body></html>
